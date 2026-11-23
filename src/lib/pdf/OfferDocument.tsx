@@ -1,0 +1,239 @@
+import path from "node:path";
+import { Document, Font, Image, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import type { Criteria, PropertyRow } from "../types";
+import { PORTALS, PROPERTY_TYPE_LABEL, TRANSACTION_LABEL } from "../types";
+
+const fontDir = path.join(process.cwd(), "src/assets/fonts");
+Font.register({
+  family: "Roboto",
+  fonts: [
+    { src: path.join(fontDir, "Roboto-Regular.ttf"), fontWeight: 400 },
+    { src: path.join(fontDir, "Roboto-Medium.ttf"), fontWeight: 500 },
+    { src: path.join(fontDir, "Roboto-Bold.ttf"), fontWeight: 700 },
+  ],
+});
+Font.registerHyphenationCallback((word) => [word]);
+
+const RED = "#B40101";
+const INK = "#16181d";
+const MUTED = "#6b7280";
+const LINE = "#e5e7eb";
+
+const s = StyleSheet.create({
+  page: { fontFamily: "Roboto", fontSize: 9.5, color: INK, paddingTop: 0, paddingBottom: 48 },
+  band: {
+    backgroundColor: INK,
+    paddingHorizontal: 36,
+    paddingVertical: 22,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  brand: { flexDirection: "row", alignItems: "center" },
+  kw: {
+    backgroundColor: RED,
+    color: "white",
+    fontWeight: 700,
+    fontSize: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginRight: 8,
+  },
+  brandText: { color: "white", fontWeight: 700, fontSize: 13, letterSpacing: 2 },
+  bandRight: { color: "#d1d5db", fontSize: 9, textAlign: "right" },
+  body: { paddingHorizontal: 36, paddingTop: 24 },
+  h1: { fontSize: 22, fontWeight: 700, marginBottom: 4 },
+  sub: { color: MUTED, fontSize: 10, marginBottom: 16 },
+  clientBox: {
+    borderLeftWidth: 3,
+    borderLeftColor: RED,
+    backgroundColor: "#f9fafb",
+    padding: 12,
+    marginBottom: 18,
+  },
+  label: { color: MUTED, fontSize: 8, textTransform: "uppercase", letterSpacing: 1, marginBottom: 2 },
+  clientName: { fontSize: 15, fontWeight: 700, marginBottom: 6 },
+  chips: { flexDirection: "row", flexWrap: "wrap", marginTop: 4 },
+  chip: {
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginRight: 5,
+    marginBottom: 4,
+    fontSize: 8.5,
+    backgroundColor: "white",
+  },
+  card: {
+    flexDirection: "row",
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 6,
+    marginBottom: 12,
+    overflow: "hidden",
+  },
+  img: { width: 190, height: 135, objectFit: "cover", backgroundColor: "#f3f4f6" },
+  noImg: {
+    width: 190,
+    height: 135,
+    backgroundColor: "#f3f4f6",
+    alignItems: "center",
+    justifyContent: "center",
+    color: MUTED,
+  },
+  info: { flex: 1, padding: 11, justifyContent: "space-between" },
+  idx: { color: RED, fontWeight: 700, fontSize: 8, marginBottom: 2 },
+  title: { fontSize: 11, fontWeight: 700, marginBottom: 3 },
+  loc: { color: MUTED, fontSize: 8.5, marginBottom: 6 },
+  price: { fontSize: 15, fontWeight: 700, color: RED },
+  stats: { flexDirection: "row", marginTop: 6 },
+  stat: { marginRight: 14 },
+  statVal: { fontWeight: 500, fontSize: 10 },
+  statLbl: { color: MUTED, fontSize: 7.5 },
+  foot: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 6 },
+  source: { fontSize: 7.5, color: MUTED },
+  link: { fontSize: 8.5, color: RED, textDecoration: "none", fontWeight: 500 },
+  footer: {
+    position: "absolute",
+    bottom: 20,
+    left: 36,
+    right: 36,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    fontSize: 7.5,
+    color: MUTED,
+    borderTopWidth: 1,
+    borderTopColor: LINE,
+    paddingTop: 6,
+  },
+});
+
+const fmt = (n: number | null | undefined, suffix = "") =>
+  n == null ? "—" : `${new Intl.NumberFormat("sr-Latn-RS").format(Math.round(n))}${suffix}`;
+
+export interface OfferProperty extends PropertyRow {
+  imageData: string | null;
+}
+
+export function OfferDocument({
+  clientName,
+  agentEmail,
+  criteria,
+  properties,
+}: {
+  clientName: string;
+  agentEmail: string;
+  criteria: Criteria;
+  properties: OfferProperty[];
+}) {
+  const date = new Date().toLocaleDateString("sr-Latn-RS", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const chips = [
+    TRANSACTION_LABEL[criteria.transaction],
+    PROPERTY_TYPE_LABEL[criteria.propertyType],
+    criteria.city,
+    ...criteria.neighborhoods,
+    criteria.maxPrice ? `do ${fmt(criteria.maxPrice, " €")}` : null,
+    criteria.minArea || criteria.maxArea
+      ? `${criteria.minArea ?? 0}–${criteria.maxArea ?? "∞"} m²`
+      : null,
+    criteria.minRooms ? `${criteria.minRooms}+ sobe` : null,
+    ...criteria.keywords,
+  ].filter(Boolean) as string[];
+
+  return (
+    <Document title={`Ponuda nekretnina – ${clientName}`} author="KW Serbia">
+      <Page size="A4" style={s.page}>
+        <View style={s.band} fixed>
+          <View style={s.brand}>
+            <Text style={s.kw}>kw</Text>
+            <Text style={s.brandText}>SERBIA</Text>
+          </View>
+          <View>
+            <Text style={s.bandRight}>Ponuda nekretnina</Text>
+            <Text style={s.bandRight}>{date}</Text>
+          </View>
+        </View>
+
+        <View style={s.body}>
+          <View>
+            <Text style={s.h1}>Izdvojene nekretnine za Vas</Text>
+            <Text style={s.sub}>
+              Pažljivo odabrano {properties.length}{" "}
+              {properties.length === 1 ? "nekretnina" : "nekretnina"} prema Vašim zahtevima.
+            </Text>
+            <View style={s.clientBox}>
+              <Text style={s.label}>Pripremljeno za</Text>
+              <Text style={s.clientName}>{clientName}</Text>
+              <Text style={s.label}>Kriterijumi</Text>
+              <View style={s.chips}>
+                {chips.map((c, i) => (
+                  <Text key={i} style={s.chip}>
+                    {c}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          </View>
+
+          {properties.map((p, i) => (
+            <View key={p.id} style={s.card} wrap={false}>
+              {p.imageData ? (
+                // eslint-disable-next-line jsx-a11y/alt-text
+                <Image src={p.imageData} style={s.img} />
+              ) : (
+                <View style={s.noImg}>
+                  <Text>Bez fotografije</Text>
+                </View>
+              )}
+              <View style={s.info}>
+                <View>
+                  <Text style={s.idx}>NEKRETNINA {i + 1}</Text>
+                  <Text style={s.title}>{p.title}</Text>
+                  {p.location ? <Text style={s.loc}>{p.location}</Text> : null}
+                  <Text style={s.price}>
+                    {fmt(p.price, ` ${p.currency === "EUR" || !p.currency ? "€" : p.currency}`)}
+                    {criteria.transaction === "rent" ? " / mes." : ""}
+                  </Text>
+                  <View style={s.stats}>
+                    <View style={s.stat}>
+                      <Text style={s.statVal}>{fmt(p.area_m2, " m²")}</Text>
+                      <Text style={s.statLbl}>Površina</Text>
+                    </View>
+                    <View style={s.stat}>
+                      <Text style={s.statVal}>{p.rooms ?? "—"}</Text>
+                      <Text style={s.statLbl}>Sobe</Text>
+                    </View>
+                    <View style={s.stat}>
+                      <Text style={s.statVal}>
+                        {p.price && p.area_m2 ? fmt(p.price / p.area_m2, " €") : "—"}
+                      </Text>
+                      <Text style={s.statLbl}>Cena po m²</Text>
+                    </View>
+                  </View>
+                </View>
+                <View style={s.foot}>
+                  <Text style={s.source}>Izvor: {PORTALS[p.portal].label}</Text>
+                  {p.url ? (
+                    <Link src={p.url} style={s.link}>
+                      Pogledaj oglas
+                    </Link>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        <View style={s.footer} fixed>
+          <Text>KW Serbia · Vaš agent: {agentEmail}</Text>
+          <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
+        </View>
+      </Page>
+    </Document>
+  );
+}
