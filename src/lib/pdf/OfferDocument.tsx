@@ -1,7 +1,7 @@
 import path from "node:path";
 import { Document, Font, Image, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { Criteria, PropertyRow } from "../types";
-import { PORTALS, PROPERTY_TYPE_LABEL, TRANSACTION_LABEL } from "../types";
+import { portalInfo, PROPERTY_TYPE_LABEL, TRANSACTION_LABEL } from "../types";
 
 const fontDir = path.join(process.cwd(), "src/assets/fonts");
 Font.register({
@@ -14,6 +14,8 @@ Font.register({
 });
 Font.registerHyphenationCallback((word) => [word]);
 
+const LOGO = path.join(process.cwd(), "public/kw-cvetkovic-roskov-logo.png");
+
 const RED = "#B40101";
 const INK = "#16181d";
 const MUTED = "#6b7280";
@@ -22,25 +24,18 @@ const LINE = "#e5e7eb";
 const s = StyleSheet.create({
   page: { fontFamily: "Roboto", fontSize: 9.5, color: INK, paddingTop: 0, paddingBottom: 48 },
   band: {
-    backgroundColor: INK,
+    backgroundColor: "white",
     paddingHorizontal: 36,
-    paddingVertical: 22,
+    paddingVertical: 16,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    borderBottomWidth: 3,
+    borderBottomColor: RED,
   },
-  brand: { flexDirection: "row", alignItems: "center" },
-  kw: {
-    backgroundColor: RED,
-    color: "white",
-    fontWeight: 700,
-    fontSize: 16,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginRight: 8,
-  },
-  brandText: { color: "white", fontWeight: 700, fontSize: 13, letterSpacing: 2 },
-  bandRight: { color: "#d1d5db", fontSize: 9, textAlign: "right" },
+  logo: { width: 150, height: 49 },
+  bandRight: { color: MUTED, fontSize: 9, textAlign: "right" },
+  bandTitle: { color: INK, fontSize: 10, fontWeight: 700, textAlign: "right", marginBottom: 2 },
   body: { paddingHorizontal: 36, paddingTop: 24 },
   h1: { fontSize: 22, fontWeight: 700, marginBottom: 4 },
   sub: { color: MUTED, fontSize: 10, marginBottom: 16 },
@@ -116,16 +111,22 @@ export interface OfferProperty extends PropertyRow {
   imageData: string | null;
 }
 
+/** Client copy: drop agency listing codes such as "ID#4006" that let a client look the listing up. */
+const clientTitle = (t: string | null) => (t ?? "").replace(/\s*ID\s*#\s*\S+/gi, "").trim();
+
 export function OfferDocument({
   clientName,
   agentEmail,
   criteria,
   properties,
+  forClient = false,
 }: {
   clientName: string;
   agentEmail: string;
   criteria: Criteria;
   properties: OfferProperty[];
+  /** Client copy: no links to the original listings and no portal names. */
+  forClient?: boolean;
 }) {
   const date = new Date().toLocaleDateString("sr-Latn-RS", {
     day: "numeric",
@@ -149,12 +150,10 @@ export function OfferDocument({
     <Document title={`Ponuda nekretnina – ${clientName}`} author="KW Serbia">
       <Page size="A4" style={s.page}>
         <View style={s.band} fixed>
-          <View style={s.brand}>
-            <Text style={s.kw}>kw</Text>
-            <Text style={s.brandText}>SERBIA</Text>
-          </View>
+          {/* eslint-disable-next-line jsx-a11y/alt-text */}
+          <Image src={LOGO} style={s.logo} />
           <View>
-            <Text style={s.bandRight}>Ponuda nekretnina</Text>
+            <Text style={s.bandTitle}>Ponuda nekretnina</Text>
             <Text style={s.bandRight}>{date}</Text>
           </View>
         </View>
@@ -193,7 +192,7 @@ export function OfferDocument({
               <View style={s.info}>
                 <View>
                   <Text style={s.idx}>NEKRETNINA {i + 1}</Text>
-                  <Text style={s.title}>{p.title}</Text>
+                  <Text style={s.title}>{forClient ? clientTitle(p.title) : p.title}</Text>
                   {p.location ? <Text style={s.loc}>{p.location}</Text> : null}
                   <Text style={s.price}>
                     {fmt(p.price, ` ${p.currency === "EUR" || !p.currency ? "€" : p.currency}`)}
@@ -216,21 +215,23 @@ export function OfferDocument({
                     </View>
                   </View>
                 </View>
-                <View style={s.foot}>
-                  <Text style={s.source}>Izvor: {PORTALS[p.portal].label}</Text>
-                  {p.url ? (
-                    <Link src={p.url} style={s.link}>
-                      Pogledaj oglas
-                    </Link>
-                  ) : null}
-                </View>
+                {forClient ? null : (
+                  <View style={s.foot}>
+                    <Text style={s.source}>Izvor: {portalInfo(p.portal).label}</Text>
+                    {p.url ? (
+                      <Link src={p.url} style={s.link}>
+                        Pogledaj oglas
+                      </Link>
+                    ) : null}
+                  </View>
+                )}
               </View>
             </View>
           ))}
         </View>
 
         <View style={s.footer} fixed>
-          <Text>KW Serbia · Vaš agent: {agentEmail}</Text>
+          <Text>Keller Williams Serbia · Cvetković-Roškov · Vaš agent: {agentEmail}</Text>
           <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
         </View>
       </Page>

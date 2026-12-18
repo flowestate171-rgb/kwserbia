@@ -33,8 +33,8 @@ export function CriteriaChips({ criteria: c }: { criteria: Criteria }) {
       {chips.map((ch, i) => (
         <span
           key={i}
-          className={`rounded-full px-2.5 py-1 text-xs ${
-            ch.strong ? "bg-ink text-white" : "border border-zinc-200 bg-white text-zinc-700"
+          className={`rounded-full px-3 py-1.5 text-[13px] font-semibold ${
+            ch.strong ? "bg-ink text-white" : "bg-white text-ink shadow-[0_0_0_1px_rgb(26_29_35/0.08)]"
           }`}
         >
           {ch.label}

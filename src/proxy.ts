@@ -30,8 +30,9 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isLogin = path.startsWith("/login");
   const isApi = path.startsWith("/api");
+  const isAuthCallback = path.startsWith("/auth/");
 
-  if (!user && !isLogin && !isApi) {
+  if (!user && !isLogin && !isApi && !isAuthCallback) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (user && isLogin) {

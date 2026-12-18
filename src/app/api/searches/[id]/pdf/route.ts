@@ -30,7 +30,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/searches/[id]/p
   if (!auth) return NextResponse.json({ error: "Niste prijavljeni" }, { status: 401 });
   const { supabase, user } = auth;
   const { id } = await ctx.params;
-  const { propertyIds } = (await req.json()) as { propertyIds: string[] };
+  const { propertyIds, variant } = (await req.json()) as {
+    propertyIds: string[];
+    variant?: "agent" | "client";
+  };
+  const forClient = variant === "client";
 
   if (!Array.isArray(propertyIds) || propertyIds.length === 0) {
     return NextResponse.json({ error: "Izaberite bar jednu nekretninu" }, { status: 400 });
@@ -60,10 +64,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/searches/[id]/p
     agentEmail: user.email ?? "",
     criteria: search.criteria,
     properties,
+    forClient,
   }) as unknown as ReactElement<DocumentProps>;
   const buffer = await renderToBuffer(doc);
 
-  const fileName = `Ponuda-${search.client_name}`.replace(/[^\p{L}\p{N}-]+/gu, "-");
+  const fileName = `Ponuda-${search.client_name}${forClient ? "" : "-sa-linkovima"}`.replace(/[^\p{L}\p{N}-]+/gu, "-");
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",

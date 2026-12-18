@@ -4,7 +4,7 @@ import type { AssistantReply, ChatMessage } from "./types";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const SYSTEM_PROMPT = `Ti si asistent agenta za nekretnine u KW Serbia. Agent ti prosleđuje šta klijent traži.
-Tvoj zadatak: pretvori zahtev u strukturisane kriterijume pretrage za srpske portale (4zida, Nekretnine.rs, Halo Oglasi).
+Tvoj zadatak: pretvori zahtev u strukturisane kriterijume pretrage za srpske portale (4zida, Nekretnine.rs, Halo Oglasi, KupujemProdajem).
 
 Obavezni podaci: tip transakcije (kupovina/prodaja = "sale", zakup/izdavanje = "rent"), tip nekretnine i grad.
 Veoma poželjno: budžet (maksimalna cena u EUR).

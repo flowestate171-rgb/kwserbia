@@ -15,7 +15,7 @@ const LABELS: Record<RunStatus, string> = {
 export function StatusBadge({ status }: { status: RunStatus }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${STYLES[status]}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${STYLES[status]}`}
     >
       {status === "running" && <Loader2 size={10} className="animate-spin" />}
       {LABELS[status]}

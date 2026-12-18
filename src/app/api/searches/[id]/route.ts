@@ -7,7 +7,12 @@ import type { Criteria, ScrapeRunRow } from "@/lib/types";
 const TERMINAL = ["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"];
 
 /** Checks Apify for every unfinished run and saves results of the finished ones. */
-async function syncRuns(supabase: SupabaseClient, searchId: string, criteria: Criteria) {
+async function syncRuns(
+  supabase: SupabaseClient,
+  searchId: string,
+  ownerId: string,
+  criteria: Criteria,
+) {
   const { data: runs } = await supabase
     .from("scrape_runs")
     .select("*")
@@ -39,7 +44,7 @@ async function syncRuns(supabase: SupabaseClient, searchId: string, criteria: Cr
             .filter((p) => p.url && matchesCriteria(p, criteria))
             .filter((p, i, all) => all.findIndex((q) => q.url === p.url) === i)
             .slice(0, keep)
-            .map((p) => ({ ...p, search_id: searchId }));
+            .map((p) => ({ ...p, search_id: searchId, user_id: ownerId }));
           if (rows.length) {
             const { error } = await supabase
               .from("properties")
@@ -79,7 +84,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/searches/[id]">
   if (error || !search) return NextResponse.json({ error: "Pretraga nije pronađena" }, { status: 404 });
 
   if (search.status === "running") {
-    await syncRuns(supabase, id, search.criteria);
+    await syncRuns(supabase, id, search.user_id, search.criteria);
     const { data: runs } = await supabase.from("scrape_runs").select("status").eq("search_id", id);
     if (runs && runs.every((r) => r.status !== "running")) {
       const status = runs.every((r) => r.status === "failed") ? "failed" : "done";

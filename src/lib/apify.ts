@@ -1,5 +1,6 @@
 import type { Criteria, Portal, PropertyRow } from "./types";
 import { PORTALS } from "./types";
+import { kupujemprodajemUrl } from "./scrapers/kupujemprodajem";
 
 const API = "https://api.apify.com/v2";
 const token = () => process.env.APIFY_TOKEN!;
@@ -107,6 +108,25 @@ export async function buildInputs(portal: Portal, c: Criteria): Promise<Json[]> 
           timeBudgetSecs: 300,
         },
       ];
+    case "kupujemprodajem": {
+      // One search URL per area (area name as keyword), or one for the whole city.
+      const keywords = areas.length ? areas.map((a) => a.name) : [c.city || "Beograd"];
+      return [
+        {
+          urls: keywords.map((k) =>
+            kupujemprodajemUrl({
+              transaction: c.transaction,
+              propertyType: c.propertyType,
+              keywords: k,
+              minPrice: c.minPrice,
+              maxPrice: c.maxPrice,
+            }),
+          ),
+          ignore_url_failures: true,
+          max_items_per_url: keepPerRun(keywords.length),
+        },
+      ];
+    }
   }
 }
 
@@ -126,7 +146,7 @@ export async function getRunStatus(runId: string) {
 }
 
 export async function getItems(datasetId: string): Promise<Json[]> {
-  return apify<Json[]>(`/datasets/${datasetId}/items?clean=1&limit=${MAX_PER_PORTAL * 3}`);
+  return apify<Json[]>(`/datasets/${datasetId}/items?clean=1&limit=${MAX_PER_PORTAL * 5}`);
 }
 
 const num = (v: unknown): number | null => {
@@ -146,6 +166,33 @@ const fold = (s: string) =>
 type NewProperty = Omit<PropertyRow, "id" | "search_id"> & { raw: Json };
 
 /** Maps each portal's own output format to one common property shape. */
+/** "dvoiposoban" -> 2.5, "garsonjera" -> 0.5 … */
+const ROOM_WORDS: [RegExp, number][] = [
+  [/garsonjer/, 0.5],
+  [/jednoiposob/, 1.5],
+  [/jednosob/, 1],
+  [/dvoiposob/, 2.5],
+  [/dvosob/, 2],
+  [/troiposob/, 3.5],
+  [/trosob/, 3],
+  [/cetvoroiposob/, 4.5],
+  [/cetvorosob/, 4],
+  [/petosob|visesob/, 5],
+];
+function roomsFromText(...texts: unknown[]): number | null {
+  const t = fold(texts.map((x) => str(x) ?? "").join(" "));
+  for (const [re, n] of ROOM_WORDS) if (re.test(t)) return n;
+  return null;
+}
+/** "220.000 €" -> 220000, "68 m2" -> 68 */
+const numFromText = (v: unknown): number | null => {
+  const t = str(v);
+  if (!t) return null;
+  const m = t.replace(/\s/g, "").match(/\d[\d.,]*/);
+  if (!m) return null;
+  return num(m[0].replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+};
+
 export function normalize(portal: Portal, it: Json): NewProperty {
   switch (portal) {
     case "4zida": {
@@ -200,6 +247,29 @@ export function normalize(portal: Portal, it: Json): NewProperty {
         raw: it,
       };
     }
+    case "kupujemprodajem": {
+      const price = num(it.price_number);
+      // KP gives no size field, only the price per m² ("6.667 €/m²").
+      const ppm = numFromText(it.price_postfix);
+      const adUrl = str(it.ad_url);
+      return {
+        portal,
+        url: adUrl ? new URL(adUrl, "https://www.kupujemprodajem.com").toString() : null,
+        title: str(it.name) ?? "Nekretnina",
+        price,
+        currency: (str(it.currency_acronym) ?? "eur").toUpperCase(),
+        area_m2: price && ppm ? Math.round(price / ppm) : null,
+        // KP agents usually open with the room count: "2.5, 64m2, …".
+        rooms:
+          num(str(it.description_snippet_decoded)?.match(/^\s*([0-5](?:[.,][05])?)\s*,/)?.[1]) ??
+          roomsFromText(it.name, it.description_snippet_decoded),
+        location: str(it.location)?.split("|").map((x) => x.replace("Opština", "").trim()).reverse().join(", ") ?? null,
+        image_url: str(it.image) ?? str(it.small_image),
+        images: [str(it.image)].filter((x): x is string => Boolean(x)),
+        description: str(it.description_snippet_decoded) ?? str(it.description),
+        raw: it,
+      };
+    }
   }
 }
 
@@ -207,6 +277,8 @@ export function normalize(portal: Portal, it: Json): NewProperty {
 export function matchesCriteria(p: NewProperty, c: Criteria) {
   const out = (v: number | null, min: number | null, max: number | null) =>
     v != null && ((min != null && v < min) || (max != null && v > max));
+  // Prices in dinars can't be compared with a EUR budget.
+  if (p.currency && /rsd|din/i.test(p.currency) && (c.minPrice != null || c.maxPrice != null)) return false;
   if (out(p.price, c.minPrice, c.maxPrice)) return false;
   // Drop listings from another city (a portal may ignore an unknown location).
   if (c.city && p.location && !fold(p.location).includes(fold(c.city))) return false;

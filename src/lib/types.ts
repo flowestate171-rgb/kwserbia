@@ -1,6 +1,6 @@
 export type Transaction = "sale" | "rent";
 export type PropertyType = "apartment" | "house" | "commercial" | "land" | "garage";
-export type Portal = "4zida" | "nekretnine" | "halooglasi";
+export type Portal = "4zida" | "nekretnine" | "halooglasi" | "kupujemprodajem";
 export type RunStatus = "running" | "done" | "failed";
 
 /** Structured search criteria extracted from the client's request. */
@@ -88,6 +88,11 @@ export const PORTALS: Record<Portal, { label: string; actor: string; color: stri
     actor: "logiover~halooglasi-property-scraper-serbia-real-estate",
     color: "#f59e0b",
   },
+  kupujemprodajem: {
+    label: "KupujemProdajem",
+    actor: "stealth_mode~kupujemprodajem-product-search-scraper",
+    color: "#7c3aed",
+  },
 };
 
 export const PROPERTY_TYPE_LABEL: Record<PropertyType, string> = {
@@ -102,3 +107,11 @@ export const TRANSACTION_LABEL: Record<Transaction, string> = {
   sale: "Prodaja",
   rent: "Izdavanje",
 };
+
+/** Label and color for a portal name from the database, including portals no longer scraped. */
+export function portalInfo(portal: string) {
+  return (PORTALS as Record<string, { label: string; color: string } | undefined>)[portal] ?? {
+    label: portal === "nadjidom" ? "Nađi Dom" : portal,
+    color: "#9aa0aa",
+  };
+}

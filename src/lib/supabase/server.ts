@@ -25,11 +25,26 @@ export async function createClient() {
   );
 }
 
-/** Returns the signed-in user and a client scoped to them, or null. */
+export type Role = "agent" | "admin";
+
+/**
+ * Returns the signed-in user, their role and a client scoped to them, or null.
+ * Blocked accounts are treated as signed out.
+ */
 export async function getUserClient() {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return user ? { supabase, user } : null;
+  if (!user) return null;
+
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("role, blocked")
+    .eq("id", user.id)
+    .maybeSingle();
+  // Before the roles migration has run there is no profiles table: everyone is an agent.
+  if (profile?.blocked) return null;
+  const role: Role = !error && profile?.role === "admin" ? "admin" : "agent";
+  return { supabase, user, role };
 }

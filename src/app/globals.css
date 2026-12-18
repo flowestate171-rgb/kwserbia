@@ -3,15 +3,56 @@
 @theme inline {
   --color-brand: #b40101;
   --color-brand-dark: #8f0101;
-  --color-ink: #16181d;
-  --color-canvas: #f6f5f3;
-  --font-sans: var(--font-geist-sans);
+  --color-brand-tint: #fdeeee;
+  --color-ink: #1a1d23;
+  --color-muted: #5f6672;
+  --color-line: #e4e6eb;
+  --color-field: #f2f3f6;
+  --color-canvas: #f4f5f7;
+  --font-sans: var(--font-manrope);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
+}
+
+/* Modern filled input: soft grey well, white + red focus ring when active. */
+@layer components {
+  .field {
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: var(--color-field);
+    color: var(--color-ink);
+    transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  }
+  .field:hover { background: #eceef2; }
+  .field:focus,
+  .field:focus-within {
+    outline: none;
+    background: #fff;
+    border-color: rgb(180 1 1 / 0.5);
+    box-shadow: 0 0 0 4px rgb(180 1 1 / 0.09);
+  }
+  .field[aria-invalid="true"],
+  .field:has([aria-invalid="true"]) {
+    background: #fff7f7;
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 4px rgb(180 1 1 / 0.09);
+  }
+  .field input,
+  .field textarea { background: transparent; outline: none; }
+  .field ::placeholder { color: #9aa0aa; }
+
+  .panel {
+    background: #fff;
+    border-radius: 20px;
+    box-shadow:
+      0 0 0 1px rgb(26 29 35 / 0.06),
+      0 1px 2px rgb(26 29 35 / 0.04),
+      0 12px 32px -16px rgb(26 29 35 / 0.14);
+  }
 }
 
 .bg-grid {
@@ -27,3 +68,20 @@ body {
   to { opacity: 1; transform: none; }
 }
 .animate-fade-up { animation: fade-up 0.35s ease-out both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.animate-fade-in { animation: fade-in 0.2s ease-out both; }
+
+/* Login splash (≈2s) */
+@keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes splash-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes splash-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.splash { animation: splash-in 0.25s ease-out both; }
+.splash-logo { animation: splash-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+.splash-bar { animation: splash-fill 1.7s cubic-bezier(0.65, 0, 0.35, 1) 0.3s both; }
+.splash-caption { animation: splash-in 0.4s ease-out 0.5s both; }
+.splash-credit { animation: splash-in 0.5s ease-out 0.7s both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .splash, .splash-logo, .splash-caption, .splash-credit { animation: none; }
+}
