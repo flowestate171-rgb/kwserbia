@@ -109,7 +109,9 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/searches/[id
   const auth = await getUserClient();
   if (!auth) return NextResponse.json({ error: "Niste prijavljeni" }, { status: 401 });
   const { id } = await ctx.params;
-  const { error } = await auth.supabase.from("searches").delete().eq("id", id);
+  // Listings and scrape runs go with it (on delete cascade).
+  const { data, error } = await auth.supabase.from("searches").delete().eq("id", id).select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data?.length) return NextResponse.json({ error: "Pretraga nije pronađena" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

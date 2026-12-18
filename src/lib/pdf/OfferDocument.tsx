@@ -77,6 +77,16 @@ const s = StyleSheet.create({
     justifyContent: "center",
     color: MUTED,
   },
+  desc: {
+    width: 230,
+    minHeight: 135,
+    backgroundColor: "#f9fafb",
+    borderRightWidth: 1,
+    borderRightColor: LINE,
+    padding: 11,
+  },
+  descLabel: { color: MUTED, fontSize: 7, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 },
+  descText: { fontSize: 8.5, lineHeight: 1.45, color: "#374151" },
   info: { flex: 1, padding: 11, justifyContent: "space-between" },
   idx: { color: RED, fontWeight: 700, fontSize: 8, marginBottom: 2 },
   title: { fontSize: 11, fontWeight: 700, marginBottom: 3 },
@@ -114,12 +124,32 @@ export interface OfferProperty extends PropertyRow {
 /** Client copy: drop agency listing codes such as "ID#4006" that let a client look the listing up. */
 const clientTitle = (t: string | null) => (t ?? "").replace(/\s*ID\s*#\s*\S+/gi, "").trim();
 
+const DESC_LIMIT = 330;
+
+/** Listing description for the client copy: no links, contacts or listing codes, cut at a word with "...". */
+export function clientDescription(text: string | null, limit = DESC_LIMIT) {
+  const clean = (text ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/https?:\/\/\S+|www\.\S+/gi, "")
+    .replace(/\S+@\S+\.\S+/g, "")
+    .replace(/(?:\+|00)381[\d\s/-]{7,14}\d|\b0\d{1,2}[\s/-]?\d{3}[\s/-]?\d{3,4}\b/g, "")
+    .replace(/\s*(?:agencijski\s+|šifra\s+)?ID\s*[#:]\s*\S+/gi, "")
+    .replace(/^[\s,.;:–-]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > limit * 0.7 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?–-]+$/, "")}...`;
+}
+
 export function OfferDocument({
   clientName,
   agentEmail,
   criteria,
   properties,
   forClient = false,
+  hidePhotos = false,
 }: {
   clientName: string;
   agentEmail: string;
@@ -127,6 +157,8 @@ export function OfferDocument({
   properties: OfferProperty[];
   /** Client copy: no links to the original listings and no portal names. */
   forClient?: boolean;
+  /** Client copy only: show the listing description where the photo would be. */
+  hidePhotos?: boolean;
 }) {
   const date = new Date().toLocaleDateString("sr-Latn-RS", {
     day: "numeric",
@@ -181,7 +213,12 @@ export function OfferDocument({
 
           {properties.map((p, i) => (
             <View key={p.id} style={s.card} wrap={false}>
-              {p.imageData ? (
+              {hidePhotos ? (
+                <View style={s.desc}>
+                  <Text style={s.descLabel}>Opis</Text>
+                  <Text style={s.descText}>{clientDescription(p.description) || "Opis nije dostupan."}</Text>
+                </View>
+              ) : p.imageData ? (
                 // eslint-disable-next-line jsx-a11y/alt-text
                 <Image src={p.imageData} style={s.img} />
               ) : (

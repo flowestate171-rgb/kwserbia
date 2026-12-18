@@ -5,7 +5,10 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Braces,
   ExternalLink,
   FileDown,
@@ -36,18 +39,46 @@ interface Data {
   properties: PropertyRow[];
 }
 
-type SortKey = "price-asc" | "price-desc" | "area-desc" | "ppm-asc" | "match";
+type SortField = "price" | "ppm" | "area" | "rooms";
+type SortKey = "match" | `${SortField}-${"asc" | "desc"}`;
 type PdfVariant = "agent" | "client";
 
 const PAGE_SIZE = 20;
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "match", label: "Najbolje poklapanje" },
-  { key: "price-asc", label: "Cena: najniža prvo" },
-  { key: "price-desc", label: "Cena: najviša prvo" },
-  { key: "area-desc", label: "Površina: najveća prvo" },
-  { key: "ppm-asc", label: "€/m²: najniža prvo" },
+const SORT_GROUPS: { label: string; options: { key: SortKey; label: string }[] }[] = [
+  { label: "Preporučeno", options: [{ key: "match", label: "Najbolje poklapanje" }] },
+  {
+    label: "Cena",
+    options: [
+      { key: "price-asc", label: "Cena: najniža prvo" },
+      { key: "price-desc", label: "Cena: najviša prvo" },
+    ],
+  },
+  {
+    label: "Cena po m²",
+    options: [
+      { key: "ppm-asc", label: "€/m²: najniža prvo" },
+      { key: "ppm-desc", label: "€/m²: najviša prvo" },
+    ],
+  },
+  {
+    label: "Površina",
+    options: [
+      { key: "area-desc", label: "Površina: najveća prvo" },
+      { key: "area-asc", label: "Površina: najmanja prvo" },
+    ],
+  },
+  {
+    label: "Sobe",
+    options: [
+      { key: "rooms-desc", label: "Sobe: najviše prvo" },
+      { key: "rooms-asc", label: "Sobe: najmanje prvo" },
+    ],
+  },
 ];
+
+/** Direction a column starts with when its header is clicked. */
+const FIRST_DIR: Record<SortField, "asc" | "desc"> = { price: "asc", ppm: "asc", area: "desc", rooms: "desc" };
 
 const num = (n: number | null | undefined, suffix = "") =>
   n == null ? "—" : new Intl.NumberFormat("sr-Latn-RS").format(Math.round(n)) + suffix;
@@ -81,6 +112,7 @@ export function ResultsView() {
   const [page, setPage] = useState(1);
   const [showJson, setShowJson] = useState(false);
   const [pdfLoading, setPdfLoading] = useState<PdfVariant | null>(null);
+  const [hidePhotos, setHidePhotos] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -139,26 +171,36 @@ export function ResultsView() {
       if (vb == null) return -1;
       return asc ? va - vb : vb - va;
     };
-    const cmp =
-      sort === "price-desc"
-        ? by((p) => p.price, false)
-        : sort === "area-desc"
-          ? by((p) => p.area_m2, false)
-          : sort === "ppm-asc"
-            ? by(ppm, true)
-            : by((p) => p.price, true);
+    const value: Record<SortField, (p: PropertyRow) => number | null> = {
+      price: (p) => p.price,
+      ppm,
+      area: (p) => p.area_m2,
+      rooms: (p) => p.rooms,
+    };
+    const [field, dir] = sort === "match" ? (["price", "asc"] as const) : (sort.split("-") as [SortField, "asc" | "desc"]);
+    const cmp = by(value[field], dir === "asc");
+    // Ties fall back to the cheaper listing first.
+    const tie = by(value.price, true);
     return applyFilter(data.properties, filter).sort((a, b) => {
       if (sort === "match") {
         const m = Number(isMatch(b)) - Number(isMatch(a));
         if (m) return m;
       }
-      return cmp(a, b);
+      return cmp(a, b) || tie(a, b);
     });
   }, [data, filter, sort, isMatch]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  function sortBy(field: SortField) {
+    setSort((cur) => {
+      if (cur.startsWith(field + "-")) return cur.endsWith("asc") ? `${field}-desc` : `${field}-asc`;
+      return `${field}-${FIRST_DIR[field]}`;
+    });
+    setPage(1);
+  }
 
   function goToPage(n: number) {
     setPage(n);
@@ -203,7 +245,7 @@ export function ResultsView() {
       const res = await fetch(`/api/searches/${id}/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyIds: selected, variant }),
+        body: JSON.stringify({ propertyIds: selected, variant, hidePhotos: variant === "client" && hidePhotos }),
       });
       if (!res.ok) throw new Error((await res.json()).error);
       const blob = await res.blob();
@@ -242,7 +284,7 @@ export function ResultsView() {
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
       <Header />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-36 pt-8 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-64 pt-8 sm:pb-48 sm:px-6">
         <Link
           href="/"
           className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-muted shadow-[0_0_0_1px_rgb(26_29_35/0.08)] transition hover:text-ink"
@@ -390,10 +432,14 @@ export function ResultsView() {
                   }}
                   className="field h-12 cursor-pointer px-3.5 text-sm font-semibold md:w-56"
                 >
-                  {SORTS.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
+                  {SORT_GROUPS.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.options.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -431,10 +477,40 @@ export function ResultsView() {
                       </th>
                       <th className="px-2 py-3.5">Nekretnina</th>
                       <th className="px-3 py-3.5">Portal</th>
-                      <th className="px-3 py-3.5 text-right">Cena</th>
-                      <th className="px-3 py-3.5 text-right">m²</th>
-                      <th className="px-3 py-3.5 text-right">Sobe</th>
-                      <th className="px-3 py-3.5 text-right">€/m²</th>
+                      {(
+                        [
+                          ["price", "Cena"],
+                          ["area", "m²"],
+                          ["rooms", "Sobe"],
+                          ["ppm", "€/m²"],
+                        ] as [SortField, string][]
+                      ).map(([field, label]) => {
+                        const active = sort.startsWith(field + "-");
+                        const asc = sort.endsWith("asc");
+                        return (
+                          <th
+                            key={field}
+                            className="px-1.5 py-2 text-right"
+                            aria-sort={active ? (asc ? "ascending" : "descending") : "none"}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => sortBy(field)}
+                              title={`Sortiraj po: ${label}`}
+                              className={`inline-flex h-8 items-center gap-1 rounded-lg px-1.5 transition hover:bg-field hover:text-ink ${
+                                active ? "text-ink" : ""
+                              }`}
+                            >
+                              {label}
+                              {active ? (
+                                asc ? <ArrowUp size={13} /> : <ArrowDown size={13} />
+                              ) : (
+                                <ArrowDown size={13} className="opacity-0" />
+                              )}
+                            </button>
+                          </th>
+                        );
+                      })}
                       <th className="w-14 py-3.5 pr-5" />
                     </tr>
                   </thead>
@@ -561,6 +637,18 @@ export function ResultsView() {
       {/* Sticky action bar */}
       {data && data.properties.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 backdrop-blur-md">
+          <div className="mx-auto max-w-6xl px-4 pt-3 sm:px-6">
+            <p
+              role="note"
+              className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 shadow-[inset_0_0_0_1px_rgb(217_119_6/0.25)]"
+            >
+              <AlertTriangle size={15} className="mt-px shrink-0 text-amber-600" />
+              <span>
+                Upotreba tuđih fotografija bez dozvole autora može potpasti pod slovo Zakona o autorskom i srodnim
+                pravima. Slanje radite na sopstvenu odgovornost.
+              </span>
+            </p>
+          </div>
           <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex items-center gap-3 text-sm text-muted">
               <span>
@@ -572,7 +660,28 @@ export function ResultsView() {
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:flex">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+              <label
+                className="col-span-2 flex h-11 cursor-pointer select-none items-center justify-between gap-3 rounded-xl px-3 text-sm font-semibold text-ink transition hover:bg-field sm:col-span-1 sm:justify-start"
+                title="Važi samo za PDF za klijenta: umesto fotografije ide opis oglasa"
+              >
+                <span>Bez fotografija</span>
+                <span className="relative inline-flex">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={hidePhotos}
+                    onChange={(e) => setHidePhotos(e.target.checked)}
+                    className="peer sr-only"
+                    aria-describedby="hide-photos-hint"
+                  />
+                  <span className="h-6 w-10 rounded-full bg-[#d5d8de] transition peer-checked:bg-ink peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2" />
+                  <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
+                </span>
+                <span id="hide-photos-hint" className="sr-only">
+                  Važi samo za PDF za klijenta. Umesto fotografije prikazuje se opis oglasa.
+                </span>
+              </label>
               <button
                 onClick={() => downloadPdf("agent")}
                 disabled={selected.length === 0 || pdfLoading !== null}
@@ -585,7 +694,11 @@ export function ResultsView() {
               <button
                 onClick={() => downloadPdf("client")}
                 disabled={selected.length === 0 || pdfLoading !== null}
-                title="PDF bez linkova i bez naziva portala"
+                title={
+                  hidePhotos
+                    ? "PDF bez linkova, naziva portala i fotografija, sa opisom oglasa"
+                    : "PDF bez linkova i bez naziva portala"
+                }
                 className="flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-bold text-white shadow-[0_1px_2px_rgb(180_1_1/0.3),inset_0_1px_0_rgb(255_255_255/0.15)] transition hover:bg-brand-dark disabled:bg-[#e4e6eb] disabled:text-[#9aa0aa] disabled:shadow-none"
               >
                 {pdfLoading === "client" ? <Loader2 size={16} className="animate-spin" /> : <FileLock2 size={16} />}

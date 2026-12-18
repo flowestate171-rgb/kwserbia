@@ -15,11 +15,13 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Trash2,
   User,
   X,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Pagination } from "@/components/Pagination";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CriteriaChips } from "@/components/CriteriaChips";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Tutorial, markTutorialDone, tutorialDone } from "@/components/Tutorial";
@@ -80,6 +82,11 @@ export default function HomePage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [period, setPeriod] = useState("all");
+  const [toDelete, setToDelete] = useState<HistoryItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Bumped after a delete so the list is fetched again.
+  const [reloadKey, setReloadKey] = useState(0);
   // Set once a search was started; the page is then cleared when Next hides it.
   const submitted = useRef(false);
   const historyRef = useRef<HTMLElement>(null);
@@ -127,7 +134,7 @@ export default function HomePage() {
     return () => {
       live = false;
     };
-  }, [page, agentFilter, query, statusFilter, period]);
+  }, [page, agentFilter, query, statusFilter, period, reloadKey]);
 
   // Next keeps this page alive in the background after "Pretraži sve portale".
   // Clear it when it's hidden so coming back shows a fresh form, not a spinning button.
@@ -154,6 +161,24 @@ export default function HomePage() {
     setPeriod("all");
     setAgentFilter("all");
     setPage(1);
+  }
+
+  async function deleteSearch() {
+    if (!toDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/searches/${toDelete.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Brisanje nije uspelo");
+      // Step back a page when the last item on this one was removed.
+      if (history?.length === 1 && page > 1) setPage(page - 1);
+      setReloadKey((k) => k + 1);
+      setToDelete(null);
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Brisanje nije uspelo");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function goToPage(n: number) {
@@ -618,10 +643,10 @@ export default function HomePage() {
           ) : (
             <ul className="panel divide-y divide-line overflow-hidden">
               {history.map((h) => (
-                <li key={h.id}>
+                <li key={h.id} className="group/row relative">
                   <Link
                     href={`/searches/${h.id}`}
-                    className="group flex items-center gap-4 px-4 py-4 transition-colors hover:bg-[#f8f9fa] sm:px-5"
+                    className="group flex items-center gap-4 py-4 pl-4 pr-14 transition-colors hover:bg-[#f8f9fa] sm:pl-5 sm:pr-16"
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-[13px] font-bold text-brand">
                       {h.client_name
@@ -661,6 +686,18 @@ export default function HomePage() {
                       className="shrink-0 text-[#c3c7ce] transition group-hover:translate-x-0.5 group-hover:text-ink"
                     />
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setToDelete(h);
+                    }}
+                    aria-label={`Obriši pretragu za ${h.client_name}`}
+                    title="Obriši pretragu"
+                    className="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#9aa0aa] transition hover:bg-brand-tint hover:text-brand focus-visible:opacity-100 sm:right-3.5 sm:opacity-0 sm:group-hover/row:opacity-100"
+                  >
+                    <Trash2 size={16} />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -688,6 +725,24 @@ export default function HomePage() {
           </a>
         </p>
       </main>
+
+      {toDelete && (
+        <ConfirmDialog
+          title="Obriši pretragu"
+          message={
+            <>
+              Pretraga za <span className="font-semibold text-ink">{toDelete.client_name}</span> i{" "}
+              {toDelete.properties?.[0]?.count ?? 0} pronađenih nekretnina biće trajno obrisani. Ovo ne može da se
+              poništi.
+              {deleteError && <span className="mt-2 block font-semibold text-brand">{deleteError}</span>}
+            </>
+          }
+          confirmLabel="Obriši"
+          busy={deleting}
+          onCancel={() => setToDelete(null)}
+          onConfirm={deleteSearch}
+        />
+      )}
 
       {tour === "welcome" && (
         <Tutorial

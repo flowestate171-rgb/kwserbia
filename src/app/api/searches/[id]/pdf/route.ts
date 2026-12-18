@@ -30,11 +30,14 @@ export async function POST(req: Request, ctx: RouteContext<"/api/searches/[id]/p
   if (!auth) return NextResponse.json({ error: "Niste prijavljeni" }, { status: 401 });
   const { supabase, user } = auth;
   const { id } = await ctx.params;
-  const { propertyIds, variant } = (await req.json()) as {
+  const { propertyIds, variant, hidePhotos } = (await req.json()) as {
     propertyIds: string[];
     variant?: "agent" | "client";
+    hidePhotos?: boolean;
   };
   const forClient = variant === "client";
+  // Only the client copy can leave photos out; it shows the listing description instead.
+  const noPhotos = forClient && hidePhotos === true;
 
   if (!Array.isArray(propertyIds) || propertyIds.length === 0) {
     return NextResponse.json({ error: "Izaberite bar jednu nekretninu" }, { status: 400 });
@@ -56,7 +59,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/searches/[id]/p
     .filter((r): r is PropertyRow => Boolean(r));
 
   const properties: OfferProperty[] = await Promise.all(
-    ordered.map(async (p) => ({ ...p, imageData: await loadImage(p.image_url) })),
+    ordered.map(async (p) => ({ ...p, imageData: noPhotos ? null : await loadImage(p.image_url) })),
   );
 
   const doc = createElement(OfferDocument, {
@@ -65,6 +68,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/searches/[id]/p
     criteria: search.criteria,
     properties,
     forClient,
+    hidePhotos: noPhotos,
   }) as unknown as ReactElement<DocumentProps>;
   const buffer = await renderToBuffer(doc);
 
