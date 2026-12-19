@@ -4,7 +4,7 @@ import { kupujemprodajemUrl } from "./scrapers/kupujemprodajem";
 
 const API = "https://api.apify.com/v2";
 const token = () => process.env.APIFY_TOKEN!;
-export const MAX_PER_PORTAL = Number(process.env.MAX_PER_PORTAL || 30);
+export const MAX_PER_PORTAL = Number(process.env.MAX_PER_PORTAL || 60);
 
 type Json = Record<string, unknown>;
 
@@ -51,26 +51,88 @@ async function resolve4zidaLocation(areaSlug: string, city: string, transaction:
   return null;
 }
 
+/**
+ * Room range actually searched. "Trosoban" (3–3) also takes 3.5-room flats,
+ * since portals and agents rarely tell the two apart.
+ */
+export function roomRange(c: Criteria) {
+  const max = c.maxRooms != null && Number.isInteger(c.maxRooms) ? c.maxRooms + 0.5 : c.maxRooms;
+  return { min: c.minRooms, max };
+}
+
+/** 4zida "struktura" values; the site has no value above 4 rooms. */
+const ZIDA_STRUCTURES: [number, string][] = [
+  [0.5, "garsonjera"],
+  [1, "jednosoban"],
+  [1.5, "jednoiposoban"],
+  [2, "dvosoban"],
+  [2.5, "dvoiposoban"],
+  [3, "trosoban"],
+  [3.5, "troiposoban"],
+  [4, "cetvorosoban"],
+];
+
+/**
+ * 4zida search page with price and room filters, which the actor's own fields don't apply.
+ * Area has no URL filter, so it's checked after fetching.
+ */
+function zidaUrl(location: string, c: Criteria) {
+  const section = c.transaction === "rent" ? "izdavanje-stanova" : "prodaja-stanova";
+  const q = new URLSearchParams();
+  if (c.maxPrice != null) q.set("jeftinije_od", `${c.maxPrice}eur`);
+  if (c.minPrice != null) q.set("skuplje_od", `${c.minPrice}eur`);
+  const { min, max } = roomRange(c);
+  // Only filter on the site when the whole range fits its values; otherwise filter afterwards.
+  if ((min != null || max != null) && max != null && max <= 4.5) {
+    for (const [rooms, slug] of ZIDA_STRUCTURES) {
+      if (rooms >= (min ?? 0) && rooms <= max) q.append("struktura", slug);
+    }
+  }
+  return `https://www.4zida.rs/${section}/${location}?${q}`;
+}
+
+/**
+ * Nekretnine.rs search page for one part of the city. The actor's keyword field only matches
+ * listing text, so listings that never write the area name (e.g. "Neimar") were missed.
+ */
+function nekretnineUrl(city: string, area: string, c: Criteria) {
+  const section = c.transaction === "rent" ? "izdavanje-stanova" : "prodaja-stanova";
+  const q = new URLSearchParams();
+  if (c.minPrice != null) q.set("prezzoMinimo", String(c.minPrice));
+  if (c.maxPrice != null) q.set("prezzoMassimo", String(c.maxPrice));
+  if (c.minArea != null) q.set("superficieMinima", String(c.minArea));
+  if (c.maxArea != null) q.set("superficieMassima", String(c.maxArea));
+  if (c.minRooms != null) q.set("localiMinimo", String(Math.floor(c.minRooms)));
+  if (c.maxRooms != null) q.set("localiMassimo", String(Math.ceil(c.maxRooms)));
+  return `https://www.nekretnine.rs/${section}/${city}/${area}/?${q}`;
+}
+
 /** Builds the actor input(s) for a portal from the shared criteria. */
 export async function buildInputs(portal: Portal, c: Criteria): Promise<Json[]> {
   const city = c.citySlug || "beograd";
   const areas = c.municipalities ?? [];
   switch (portal) {
     case "4zida": {
-      // 4zida can't filter by area or rooms, so fetch extra and filter afterwards.
-      const needsPostFilter = c.minRooms != null || c.maxRooms != null || c.minArea != null || c.maxArea != null;
       const keep = keepPerRun(areas.length);
+      const locations = (
+        await Promise.all(areas.map((a) => resolve4zidaLocation(a.slug, city, c.transaction)))
+      ).filter((l): l is string => Boolean(l));
+      // Search pages only exist for apartments; other types use the actor's fields.
+      if (c.propertyType === "apartment") {
+        return (locations.length ? locations : [city]).map((location) => ({
+          startUrls: [{ url: zidaUrl(location, c) }],
+          fetchDetails: false,
+          maxItems: c.minArea != null || c.maxArea != null ? keep * 2 : keep,
+        }));
+      }
       const base = {
         transaction: c.transaction,
         propertyType: c.propertyType,
         minPrice: c.minPrice ?? undefined,
         maxPrice: c.maxPrice ?? undefined,
         fetchDetails: false,
-        maxItems: needsPostFilter ? keep * 3 : keep,
+        maxItems: keep * 2,
       };
-      const locations = (
-        await Promise.all(areas.map((a) => resolve4zidaLocation(a.slug, city, c.transaction)))
-      ).filter((l): l is string => Boolean(l));
       return locations.length
         ? locations.map((location) => ({ ...base, location }))
         : [{ ...base, location: city }];
@@ -87,8 +149,11 @@ export async function buildInputs(portal: Portal, c: Criteria): Promise<Json[]> 
         noOfRoomsMax: c.maxRooms != null ? Math.ceil(c.maxRooms) : undefined,
         maxResults: keepPerRun(areas.length),
       };
-      // The keyword filter matches the listing's area name (e.g. "Vračar").
-      return areas.length ? areas.map((a) => ({ ...base, keywords: [a.name] })) : [base];
+      if (!areas.length) return [base];
+      // Apartments: search the area's own page. Other types have no such page, so match the area name.
+      return c.propertyType === "apartment"
+        ? areas.map((a) => ({ startUrl: nekretnineUrl(city, a.slug, c), maxResults: base.maxResults }))
+        : areas.map((a) => ({ ...base, keywords: [a.name] }));
     }
     case "halooglasi":
       return [
@@ -100,11 +165,12 @@ export async function buildInputs(portal: Portal, c: Criteria): Promise<Json[]> 
           priceMax: c.maxPrice ?? 0,
           areaMin: c.minArea ?? 0,
           areaMax: c.maxArea ?? 0,
-          roomsMin: c.minRooms ?? 0,
-          roomsMax: c.maxRooms ?? 0,
+          // The actor's room filter returns nothing, so rooms are filtered after fetching.
+          roomsMin: 0,
+          roomsMax: 0,
           sort: "latest",
-          maxListings: MAX_PER_PORTAL,
-          maxPagesPerTask: 2,
+          maxListings: c.minRooms != null || c.maxRooms != null ? MAX_PER_PORTAL * 3 : MAX_PER_PORTAL,
+          maxPagesPerTask: c.minRooms != null || c.maxRooms != null ? 6 : 3,
           timeBudgetSecs: 300,
         },
       ];
@@ -287,6 +353,7 @@ export function matchesCriteria(p: NewProperty, c: Criteria) {
   // Sale prices this low are almost always a per-m² price entered by mistake.
   if (c.transaction === "sale" && p.price != null && p.price < 10000) return false;
   if (out(p.area_m2, c.minArea, c.maxArea)) return false;
-  if (out(p.rooms, c.minRooms, c.maxRooms)) return false;
+  const rooms = roomRange(c);
+  if (out(p.rooms, rooms.min, rooms.max)) return false;
   return true;
 }
